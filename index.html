@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Y U A N 鴨子超跑瘦身器 v5.8</title>
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <style>
+        :root { --morandi-text: #595959; --morandi-bg: #f0f0eb; --morandi-accent: #8c9994; --morandi-pink: #d19b9b; }
+        body { font-family: -apple-system, sans-serif; background-color: var(--morandi-bg); color: var(--morandi-text); display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; overflow: hidden; }
+        .container { background: white; padding: 40px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); width: 90%; max-width: 500px; text-align: center; }
+        h1 { font-weight: 300; margin-bottom: 5px; }
+        .subtitle { font-size: 11px; opacity: 0.7; margin-bottom: 25px; }
+        input[type="text"] { width: 80%; padding: 12px; border: 1px solid #ddd; border-radius: 10px; text-align: center; font-size: 18px; color: var(--morandi-pink); margin-bottom: 20px; outline: none; }
+        button { background-color: var(--morandi-accent); color: white; border: none; padding: 12px 35px; border-radius: 10px; font-size: 16px; cursor: pointer; transition: 0.3s; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        .drop-zone { border: 1.5px dashed var(--morandi-accent); border-radius: 15px; height: 200px; display: flex; flex-direction: column; justify-content: center; align-items: center; margin: 20px 0; background: rgba(255,255,255,0.6); cursor: pointer; }
+        .drop-zone.drag-over { background: rgba(140, 153, 148, 0.1); border-style: solid; }
+        .duck-animation { font-size: 55px; line-height: 1; transition: all 0.2s; }
+        .running-view { display: flex; flex-direction: column; align-items: center; }
+        .hidden { display: none !important; }
+        #funny-text { font-size: 14px; margin-top: 15px; min-height: 1.5em; color: var(--morandi-accent); font-weight: 500; }
+        #result-message { margin-top: 15px; font-size: 13px; font-weight: 500; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="welcome-screen">
+        <h1>歡迎使用 Y U A N 鴨子系統</h1>
+        <p>請告訴鴨子您的稱呼：</p>
+        <input type="text" id="user-name-input" placeholder="例如：Yvette">
+        <br>
+        <button onclick="confirmUser()">幫你的鴨仔瘦身</button>
+    </div>
+
+    <div id="main-screen" class="hidden">
+        <h1 id="greeting-title">鴨子已準備就緒</h1>
+        <p class="subtitle">百分之百本地運算，資料絕不離線</p>
+        
+        <div class="drop-zone" id="drop-zone">
+            <div id="idle-content">
+                <div class="duck-animation">🦆</div>
+                <p id="file-status">請點擊或拖入 PDF 檔案</p>
+            </div>
+            <div id="running-content" class="running-view hidden">
+                <div class="duck-animation" id="duck-emoji">🦆</div>
+                <div id="funny-text"></div>
+            </div>
+            <input type="file" id="file-input" class="hidden" accept="application/pdf">
+        </div>
+
+        <div style="margin-bottom: 20px;">
+            目標大小 (MB): <input type="number" id="target-mb" value="2" step="0.5" style="width: 60px; padding: 5px; text-align: center; border: 1px solid #ddd; border-radius: 5px; color: var(--morandi-text);">
+        </div>
+
+        <button id="run-btn" onclick="startCompression()">瘦身開始</button>
+        <p id="result-message"></p>
+        <canvas id="temp-canvas" class="hidden"></canvas>
+    </div>
+</div>
+
+<script>
+    let userName = "";
+    let selectedFile = null;
+    const pdfjsLib = window['pdfjs-dist/build/pdf'];
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+    // 拖曳修復：全域攔截
+    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(name => {
+        window.addEventListener(name, e => { e.preventDefault(); e.stopPropagation(); }, false);
+    });
+
+    const dropZone = document.getElementById('drop-zone');
+    dropZone.addEventListener('dragover', () => dropZone.classList.add('drag-over'));
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+    dropZone.addEventListener('drop', (e) => {
+        dropZone.classList.remove('drag-over');
+        const file = e.dataTransfer.files[0];
+        if (file && file.type === 'application/pdf') handleFileSelection(file);
+    });
+
+    function confirmUser() {
+        const input = document.getElementById('user-name-input');
+        userName = input.value.trim() || "Yvette";
+        document.getElementById('welcome-screen').classList.add('hidden');
+        document.getElementById('main-screen').classList.remove('hidden');
+        document.getElementById('greeting-title').innerText = `Hi ${userName}！鴨子準備好了`;
+    }
+
+    function handleFileSelection(file) {
+        selectedFile = file;
+        document.getElementById('file-status').innerText = `已選取：${file.name}`;
+        document.getElementById('result-message').innerText = "";
+    }
+
+    document.getElementById('file-input').onchange = (e) => handleFileSelection(e.target.files[0]);
+    document.getElementById('drop-zone').onclick = () => document.getElementById('file-input').click();
+
+    async function startCompression() {
+        if (!selectedFile) return alert("請先餵給鴨子 PDF 檔案");
+        
+        const runBtn = document.getElementById('run-btn');
+        const idleView = document.getElementById('idle-content');
+        const runningView = document.getElementById('running-content');
+        const funnyText = document.getElementById('funny-text');
+        const duckEmoji = document.getElementById('duck-emoji');
+        
+        runBtn.disabled = true;
+        idleView.classList.add('hidden');
+        runningView.classList.remove('hidden');
+
+        // 動畫與跑馬燈
+        const msgs = ["跑得比妳還賣力！🏃‍♀️", "正在燃燒 PDF 脂肪...", "渦輪增壓已啟動！🚀", "這份 2MB 的承諾，我扛！"];
+        let count = 0;
+        const interval = setInterval(() => {
+            funnyText.innerText = `${userName} 妳看，鴨子${msgs[count % msgs.length]}`;
+            duckEmoji.style.transform = count % 2 === 0 ? "translateY(-10px) scaleX(1.1)" : "translateY(0) scaleX(1)";
+            duckEmoji.innerText = count % 2 === 0 ? "🦆💨" : "🦆";
+            count++;
+        }, 600);
+
+        try {
+            const arrayBuffer = await selectedFile.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+            const outPdf = await PDFLib.PDFDocument.create();
+            const canvas = document.getElementById('temp-canvas');
+            const ctx = canvas.getContext('2d');
+
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const viewport = page.getViewport({scale: 0.8}); // 縮小比例以達到 2MB
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                await page.render({canvasContext: ctx, viewport: viewport}).promise;
+                
+                const imgData = canvas.toDataURL('image/jpeg', 0.3); // 極限壓縮
+                const img = await outPdf.embedJpg(imgData);
+                const newPage = outPdf.addPage([viewport.width, viewport.height]);
+                newPage.drawImage(img, { x: 0, y: 0, width: viewport.width, height: viewport.height });
+            }
+
+            const pdfBytes = await outPdf.save();
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(new Blob([pdfBytes], { type: "application/pdf" }));
+            link.download = `鴨子幫${userName}瘦身成功.pdf`;
+            link.click();
+            document.getElementById('result-message').innerText = `✅ ${userName}，瘦身任務完成！`;
+        } catch (err) {
+            alert("壓縮出錯了！");
+        } finally {
+            clearInterval(interval);
+            runBtn.disabled = false;
+            idleView.classList.remove('hidden');
+            runningView.classList.add('hidden');
+        }
+    }
+</script>
+</body>
+</html>
